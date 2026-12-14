@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:basta_local/data/network/socket_service.dart';
 import 'package:basta_local/data/protocol/game_message.dart';
 import 'package:basta_local/domain/models/game_registry.dart';
 import 'package:basta_local/domain/models/game_state.dart';
@@ -91,5 +92,44 @@ void main() {
     expect(restored.currentRound!.invalidCategoriesByPlayer['guest'], {'Nombre'});
     expect(restored.currentRound!.validCategoriesByPlayer['host'], {'Nombre'});
     expect(restored.registry.playedLetters, ['N']);
+  });
+
+  test('SocketService conserva handshake, envío de LEAVE_ROOM y reconexión',
+      () async {
+    final hostSocket = SocketService();
+    final guestSocket = SocketService();
+    addTearDown(hostSocket.dispose);
+    addTearDown(guestSocket.dispose);
+
+    final received = <GameMessage>[];
+    final sub = hostSocket.messages.listen(received.add);
+    addTearDown(sub.cancel);
+
+    await hostSocket.startHost();
+    await guestSocket.connect('127.0.0.1', hostSocket.port);
+
+    guestSocket.sendToHost(
+      GameMessage(event: GameEvent.joinLobby, payload: guest.toJson()),
+    );
+    guestSocket.sendToHost(
+      const GameMessage(
+        event: GameEvent.leaveRoom,
+        payload: {'playerId': 'guest'},
+      ),
+    );
+
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    expect(received.map((m) => m.event), [
+      GameEvent.joinLobby,
+      GameEvent.leaveRoom,
+    ]);
+
+    await guestSocket.disconnect();
+    await guestSocket.connect('127.0.0.1', hostSocket.port);
+    guestSocket.sendToHost(
+      GameMessage(event: GameEvent.joinLobby, payload: guest.toJson()),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    expect(received.length, 3);
   });
 }

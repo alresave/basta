@@ -45,16 +45,60 @@ class RemoteRoomService {
         'updated_at': DateTime.now().toUtc().toIso8601String(),
       }).eq('id', roomId);
 
-  Future<void> markActive(String roomId) async {
+  Future<void> markActive(String roomId, {String? nickname}) async {
     await ensureSignedIn();
+    final updates = <String, dynamic>{
+      'last_seen_at': DateTime.now().toUtc().toIso8601String(),
+    };
+    final cleanNickname = nickname?.trim();
+    if (cleanNickname != null &&
+        cleanNickname.isNotEmpty &&
+        cleanNickname.length <= 24) {
+      updates['nickname'] = cleanNickname;
+    }
     await _client
         .from('room_players')
-        .update({
-          'last_seen_at': DateTime.now().toUtc().toIso8601String(),
-        })
+        .update(updates)
         .eq('room_id', roomId)
         .eq('user_id', _client.auth.currentUser!.id);
   }
+
+  /// Abandona explícitamente la sala eliminando la membresía del jugador actual.
+  Future<void> leaveRoom(String roomId) async {
+    if (_client.auth.currentSession == null) return;
+    await _client.rpc('leave_basta_room', params: {
+      'target_room_id': roomId,
+    });
+  }
+
+  /// Limpia jugadores remotos que excedieron el umbral de inactividad.
+  Future<int> cleanupInactivePlayers(
+    String roomId, {
+    Duration inactiveAfter = const Duration(minutes: 5),
+  }) async {
+    await ensureSignedIn();
+    final removed = await _client.rpc(
+      'cleanup_inactive_room_players',
+      params: {
+        'target_room_id': roomId,
+        'inactive_seconds': inactiveAfter.inSeconds,
+      },
+    );
+    return (removed as num?)?.toInt() ?? 0;
+  }
+
+  /// Persiste el resumen final de la partida (`registry` + estado final).
+  Future<void> saveFinalSummary({
+    required String roomId,
+    required Map<String, dynamic> state,
+    required Map<String, dynamic> registry,
+  }) =>
+      _client.from('rooms').update({
+        'game_state': state,
+        'registry': registry,
+        'status': 'finished',
+        'updated_at': DateTime.now().toUtc().toIso8601String(),
+      }).eq('id', roomId);
 
   String _newCode() => List.generate(
         6,

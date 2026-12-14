@@ -96,11 +96,13 @@ class ShowcaseScreen extends StatefulWidget {
     required this.controller,
     required this.state,
     required this.localAnswers,
+    this.onLeaveRoom,
   });
 
   final GameController controller;
   final GameState state;
   final Map<String, String> localAnswers;
+  final Future<void> Function()? onLeaveRoom;
 
   @override
   State<ShowcaseScreen> createState() => _ShowcaseScreenState();
@@ -133,8 +135,17 @@ class _ShowcaseScreenState extends State<ShowcaseScreen>
     final result = Map<String, Map<String, String>>.from(
       widget.state.currentRound?.answersByPlayer ?? const {},
     );
-    result[widget.controller.playerId] = widget.localAnswers;
+    final hasLocalAnswers =
+        widget.localAnswers.values.any((value) => value.trim().isNotEmpty);
+    if (hasLocalAnswers || !result.containsKey(widget.controller.playerId)) {
+      result[widget.controller.playerId] = widget.localAnswers;
+    }
     return result;
+  }
+
+  String _playerInitial(String name) {
+    final trimmed = name.trim();
+    return trimmed.isEmpty ? 'J' : trimmed.substring(0, 1).toUpperCase();
   }
 
   String _playerName(String playerId) =>
@@ -162,8 +173,9 @@ class _ShowcaseScreenState extends State<ShowcaseScreen>
             const Text('Única: 100 · repetida: 50 · defensa: +20'),
             const SizedBox(height: 16),
             ...score.scores.map((item) => ListTile(
-                  leading:
-                      CircleAvatar(child: Text(_playerName(item.playerId)[0])),
+                  leading: CircleAvatar(
+                    child: Text(_playerInitial(_playerName(item.playerId))),
+                  ),
                   title: Text(_playerName(item.playerId)),
                   subtitle: Text(
                       '${item.uniqueWords} únicas · ${item.successfulDefences} defensas'),
@@ -189,7 +201,17 @@ class _ShowcaseScreenState extends State<ShowcaseScreen>
   Widget build(BuildContext context) {
     final categories = widget.state.config.categories;
     return Scaffold(
-      appBar: AppBar(title: const Text('Revisión de ronda')),
+      appBar: AppBar(
+        title: const Text('Revisión de ronda'),
+        actions: [
+          if (widget.onLeaveRoom != null)
+            IconButton(
+              tooltip: 'Salir de la sala',
+              icon: const Icon(Icons.exit_to_app_rounded),
+              onPressed: widget.onLeaveRoom,
+            ),
+        ],
+      ),
       body: Stack(children: [
         Column(children: [
           Padding(

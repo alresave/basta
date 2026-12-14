@@ -30,6 +30,7 @@ class LocalDiscoveryService {
   }
 
   Future<void> discover(void Function(LocalRoom room) onRoom) async {
+    await stopDiscovery();
     _discovery = BonsoirDiscovery(type: _serviceType);
     await _discovery!.initialize();
     _subscription = _discovery!.eventStream!.listen((event) async {
@@ -48,9 +49,20 @@ class LocalDiscoveryService {
     await _discovery!.start();
   }
 
-  Future<void> dispose() async {
+  Future<void> stopDiscovery() async {
     await _subscription?.cancel();
+    _subscription = null;
     await _discovery?.stop();
+    _discovery = null;
+  }
+
+  Future<void> stopBroadcast() async {
     await _broadcast?.stop();
+    _broadcast = null;
+  }
+
+  Future<void> dispose() async {
+    await stopDiscovery();
+    await stopBroadcast();
   }
 }

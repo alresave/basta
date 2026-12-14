@@ -87,22 +87,59 @@ class SocketService {
 
   void broadcast(GameMessage message) {
     final payload = message.encode();
+    final stalePeers = <WebSocket>[];
     for (final peer in _peers) {
-      peer.add(payload);
+      try {
+        if (peer.readyState == WebSocket.open) {
+          peer.add(payload);
+        } else {
+          stalePeers.add(peer);
+        }
+      } catch (_) {
+        stalePeers.add(peer);
+      }
+    }
+    if (stalePeers.isNotEmpty) {
+      _peers.removeAll(stalePeers);
+      _playerSockets.removeWhere((_, peer) => stalePeers.contains(peer));
     }
   }
 
   /// Sends a snapshot only to a player that has completed the local handshake.
-  void sendToPlayer(String playerId, GameMessage message) =>
-      _playerSockets[playerId]?.add(message.encode());
+  void sendToPlayer(String playerId, GameMessage message) {
+    final socket = _playerSockets[playerId];
+    if (socket == null) return;
+    try {
+      if (socket.readyState == WebSocket.open) {
+        socket.add(message.encode());
+      } else {
+        _playerSockets.remove(playerId);
+      }
+    } catch (_) {
+      _playerSockets.remove(playerId);
+    }
+  }
+
+  /// Cierra las conexiones activas sin cerrar los streams para permitir crear
+  /// o unirse a otra sala con la misma instancia.
+  Future<void> disconnect() async {
+    await _clientSubscription?.cancel();
+    _clientSubscription = null;
+    await _client?.sink.close();
+    _client = null;
+    for (final peer in _peers.toList()) {
+      try {
+        await peer.close();
+      } catch (_) {}
+    }
+    _peers.clear();
+    _playerSockets.clear();
+    await _server?.close(force: true);
+    _server = null;
+  }
 
   Future<void> dispose() async {
-    await _client?.sink.close();
-    await _clientSubscription?.cancel();
-    for (final peer in _peers) {
-      await peer.close();
-    }
-    await _server?.close(force: true);
+    await disconnect();
     await _messages.close();
     await _connection.close();
   }

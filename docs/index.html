@@ -18,6 +18,9 @@
       .download:hover, .download:focus-visible { transform: translateY(-3px); box-shadow: 0 15px 0 #dca900; }
       .download:active { transform: translateY(6px); box-shadow: 0 6px 0 #dca900; }
       .note { font-size: .9rem; color: #aebfe9; }
+      .invite { margin-top: 18px; padding: 16px 18px; border-radius: 18px; border: 1px solid rgba(127, 234, 255, .45); background: rgba(12, 38, 122, .72); }
+      .invite strong { color: #7feaff; letter-spacing: .08em; }
+      .invite a { display: inline-flex; margin-top: 10px; padding: 12px 16px; border-radius: 14px; background: #7feaff; color: #07144a; font-weight: 800; text-decoration: none; }
       .card { align-self: center; padding: 22px; border: 1px solid rgba(255,255,255,.22); border-radius: 42px; background: rgba(12, 38, 122, .56); box-shadow: 0 24px 80px rgba(0,0,0,.35); backdrop-filter: blur(14px); }
       .card img { display: block; width: 100%; border-radius: 28px; }
       .steps { margin-top: 24px; padding: 0; list-style: none; counter-reset: step; }
@@ -32,6 +35,10 @@
         <div class="eyebrow">Juego local · Android</div>
         <h1>Basta<br>P2P.</h1>
         <p>El juego de palabras para reunirse, competir y retar respuestas por la misma red Wi‑Fi.</p>
+        <div id="room-invite" class="invite" hidden>
+          <div>Te invitaron a la sala <strong id="room-code"></strong></div>
+          <a id="open-app" href="#">Abrir sala en Basta P2P</a>
+        </div>
         <a class="download" href="basta-p2p.apk" download>⬇ Descargar APK para Android</a>
         <p class="note">Al instalar por primera vez, Android puede pedirte permitir instalaciones desde este navegador.</p>
         <ol class="steps">
@@ -42,5 +49,15 @@
       </section>
       <aside class="card"><img src="assets/basta-p2p-launcher-master.png" alt="Ícono de Basta P2P" /></aside>
     </main>
+    <script>
+      (function () {
+        var params = new URLSearchParams(window.location.search);
+        var raw = (params.get('room') || '').trim().toUpperCase();
+        if (!/^[A-Z2-9]{6}$/.test(raw)) return;
+        document.getElementById('room-code').textContent = raw;
+        document.getElementById('open-app').href = 'basta://room/' + raw;
+        document.getElementById('room-invite').hidden = false;
+      })();
+    </script>
   </body>
 </html>

@@ -1,12 +1,63 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../domain/models/game_state.dart';
 import '../domain/models/player.dart';
 
+String buildMatchSummaryText(GameState state) {
+  final players = [...state.players]..sort((left, right) => state.registry
+      .totalFor(right.id)
+      .compareTo(state.registry.totalFor(left.id)));
+  final topScore =
+      players.isEmpty ? 0 : state.registry.totalFor(players.first.id);
+  final champions = players
+      .where((player) => state.registry.totalFor(player.id) == topScore)
+      .map((player) => player.nickname)
+      .join(' · ');
+
+  String winnerFor(int Function(String) score) {
+    if (players.isEmpty) return '—';
+    final highest =
+        players.map((p) => score(p.id)).reduce((a, b) => a > b ? a : b);
+    if (highest == 0) return 'Sin ganador';
+    return players
+        .where((p) => score(p.id) == highest)
+        .map((p) => p.nickname)
+        .join(' · ');
+  }
+
+  final buffer = StringBuffer()
+    ..writeln('🏆 Basta P2P · Sala ${state.roomId.toUpperCase()}')
+    ..writeln(
+      players.isEmpty
+          ? 'Partida finalizada'
+          : 'Campeón: $champions ($topScore pts)',
+    )
+    ..writeln()
+    ..writeln('Posiciones:');
+  for (var i = 0; i < players.length; i++) {
+    final player = players[i];
+    buffer.writeln(
+        '${i + 1}. ${player.nickname}: ${state.registry.totalFor(player.id)} pts');
+  }
+  buffer
+    ..writeln()
+    ..writeln('Premios:')
+    ..writeln('📚 El Enciclopedia: ${winnerFor(state.registry.uniqueFor)}')
+    ..writeln('⚖️ El Abogado: ${winnerFor(state.registry.defencesFor)}')
+    ..writeln('✍️ El Poeta: ${winnerFor(state.registry.juryApprovedFor)}');
+  return buffer.toString().trimRight();
+}
+
 class LeaderboardScreen extends StatelessWidget {
-  const LeaderboardScreen({super.key, required this.state});
+  const LeaderboardScreen({
+    super.key,
+    required this.state,
+    this.onLeaveRoom,
+  });
 
   final GameState state;
+  final Future<void> Function()? onLeaveRoom;
 
   @override
   Widget build(BuildContext context) {
@@ -19,11 +70,40 @@ class LeaderboardScreen extends StatelessWidget {
         .where((player) => state.registry.totalFor(player.id) == topScore)
         .toList();
     return Scaffold(
-      appBar: AppBar(title: const Text('Fin del abecedario')),
+      appBar: AppBar(
+        title: const Text('Fin del abecedario'),
+        actions: [
+          IconButton(
+            tooltip: 'Copiar resumen',
+            icon: const Icon(Icons.share_rounded),
+            onPressed: () => _copySummary(context),
+          ),
+        ],
+      ),
       body: ListView(
         padding: const EdgeInsets.all(20),
         children: [
           _ChampionCard(champions: champions, points: topScore),
+          const SizedBox(height: 16),
+          Row(children: [
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: () => _copySummary(context),
+                icon: const Icon(Icons.share_rounded),
+                label: const Text('Compartir resumen'),
+              ),
+            ),
+            if (onLeaveRoom != null) ...[
+              const SizedBox(width: 12),
+              Expanded(
+                child: FilledButton.icon(
+                  onPressed: onLeaveRoom,
+                  icon: const Icon(Icons.home_rounded),
+                  label: const Text('Volver al inicio'),
+                ),
+              ),
+            ],
+          ]),
           const SizedBox(height: 24),
           Text('Posiciones finales',
               style: Theme.of(context).textTheme.headlineSmall),
@@ -58,6 +138,15 @@ class LeaderboardScreen extends StatelessWidget {
         ],
       ),
     );
+  }
+
+  Future<void> _copySummary(BuildContext context) async {
+    await Clipboard.setData(ClipboardData(text: buildMatchSummaryText(state)));
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Resumen de la partida copiado')),
+      );
+    }
   }
 
   String _winner(List<Player> players, int Function(String) score) {

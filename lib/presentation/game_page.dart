@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../application/game_controller.dart';
 import '../data/network/local_discovery_service.dart';
+import '../data/remote/room_link_parser.dart';
 import '../data/remote/supabase_config.dart';
 import '../domain/models/game_state.dart';
 import 'game_screen.dart';
@@ -14,7 +15,7 @@ class GamePage extends StatefulWidget {
   State<GamePage> createState() => _GamePageState();
 }
 
-class _GamePageState extends State<GamePage> {
+class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
   late final GameController controller;
   final _nickname = TextEditingController(text: 'Jugador');
   final _remoteCode = TextEditingController();
@@ -38,16 +39,34 @@ class _GamePageState extends State<GamePage> {
     super.initState();
     controller = GameController(nickname: 'Jugador');
     WidgetsBinding.instance.addObserver(controller);
+    WidgetsBinding.instance.addObserver(this);
+    _applyDeepLink(WidgetsBinding.instance.platformDispatcher.defaultRouteName);
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _nickname.dispose();
     _remoteCode.dispose();
     _localHost.dispose();
     _localPort.dispose();
     controller.dispose();
     super.dispose();
+  }
+
+  @override
+  Future<bool> didPushRouteInformation(RouteInformation routeInformation) async {
+    _applyDeepLink(routeInformation.uri.toString());
+    return true;
+  }
+
+  void _applyDeepLink(String? rawLink) {
+    final code = RoomLinkParser.parseRoomCode(rawLink);
+    if (code == null || controller.state != null) return;
+    _remoteCode.text = code;
+    if (mounted) {
+      setState(() => _remoteError = null);
+    }
   }
 
   @override
@@ -193,9 +212,9 @@ class _GamePageState extends State<GamePage> {
               TextField(
                 controller: _remoteCode,
                 textCapitalization: TextCapitalization.characters,
-                maxLength: 6,
                 decoration: InputDecoration(
-                  labelText: 'Código de sala',
+                  labelText: 'Código o enlace de sala',
+                  hintText: 'ABC234',
                   border: const OutlineInputBorder(),
                   suffixIcon: IconButton(
                     tooltip: 'Unirse a sala remota',
@@ -203,6 +222,15 @@ class _GamePageState extends State<GamePage> {
                     onPressed: _joiningRemote ? null : _joinRemoteRoom,
                   ),
                 ),
+                onChanged: (value) {
+                  final parsed = RoomLinkParser.parseRoomCode(value);
+                  if (parsed != null && parsed != value.trim().toUpperCase()) {
+                    _remoteCode.value = TextEditingValue(
+                      text: parsed,
+                      selection: TextSelection.collapsed(offset: parsed.length),
+                    );
+                  }
+                },
                 onSubmitted: (_) {
                   if (!_joiningRemote) _joinRemoteRoom();
                 },
@@ -259,12 +287,13 @@ class _GamePageState extends State<GamePage> {
 
   Future<void> _joinRemoteRoom() async {
     if (!_selectNickname()) return;
-    final code = _remoteCode.text.trim().toUpperCase();
-    if (!RegExp(r'^[A-Z2-9]{6}$').hasMatch(code)) {
+    final code = RoomLinkParser.parseRoomCode(_remoteCode.text);
+    if (code == null) {
       setState(
           () => _remoteError = 'Escribe un código válido de 6 caracteres.');
       return;
     }
+    _remoteCode.text = code;
     setState(() {
       _joiningRemote = true;
       _remoteError = null;

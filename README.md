@@ -65,14 +65,14 @@ El script pasa las credenciales mediante `--dart-define`; no se guardan dentro d
 3. Los miembros se suscriben al canal Realtime privado de la sala.
 4. El Host recibe las acciones, actualiza el estado autoritativo y emite el estado sincronizado a los jugadores.
 
-### Pendiente de la versión remota
+### Estado y pendiente de la versión remota
 
 - [ ] Realizar una prueba completa en dos dispositivos y redes distintas: crear/unirse, rondas, jurado, puntos y marcador final.
-- [ ] Añadir compartir código/enlace y deep links: Android App Links e iOS Universal Links.
-- [x] Implementadas Presence de Realtime, reconexión manual y reenvío/recuperación del último estado autoritativo. Requiere aplicar la migración `202609260001_remote_recovery.sql`.
-- [ ] Implementar abandono explícito de salas y limpieza de jugadores inactivos.
-- [ ] Mover validaciones críticas y límites anti-spam al servidor/Edge Functions.
-- [ ] Persistir el resumen final de la partida en Supabase y permitir compartirlo.
+- [x] Compartir código/enlace y deep links base (`basta://`, App Links / Universal Links con `.well-known` pendiente de huella SHA-256 y Team ID reales).
+- [x] Presence de Realtime, reconexión manual y reenvío/recuperación del último estado autoritativo (`202609260001_remote_recovery.sql`).
+- [x] Abandono explícito de salas y limpieza de jugadores inactivos (`202612140001_room_cleanup_and_hardening.sql`).
+- [x] Validaciones críticas, límites anti-spam en servidor (`202612140001_room_cleanup_and_hardening.sql`) y Edge Function `supabase/functions/validate-word`.
+- [x] Persistencia del resumen final en Supabase (`rooms.registry`) y opción de compartirlo.
 - [ ] Probar Android↔iOS por Wi‑Fi, datos móviles y redes NAT restrictivas.
 
 > WebRTC sólo es recomendable si se necesita P2P directo. Requiere señalización y, en la práctica, un servidor TURN para redes que bloquean conexiones entrantes. Un canal WebSocket administrado es más simple y fiable para Basta.

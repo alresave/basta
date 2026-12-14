@@ -136,7 +136,8 @@ class GameController extends ChangeNotifier with WidgetsBindingObserver {
       nickname: _me.nickname,
     );
     await _remoteTransport!.start();
-    await RemoteRoomService(Supabase.instance.client).markActive(room.id);
+    await RemoteRoomService(Supabase.instance.client)
+        .markActive(room.id, nickname: _me.nickname);
     state = GameState(
       roomId: room.code,
       hostId: _me.id,
@@ -161,7 +162,8 @@ class GameController extends ChangeNotifier with WidgetsBindingObserver {
       nickname: _me.nickname,
     );
     await _remoteTransport!.start();
-    await RemoteRoomService(Supabase.instance.client).markActive(room.id);
+    await RemoteRoomService(Supabase.instance.client)
+        .markActive(room.id, nickname: _me.nickname);
     if (room.gameState.isNotEmpty) {
       state = GameState.fromJson(room.gameState);
       notifyListeners();
@@ -179,7 +181,9 @@ class GameController extends ChangeNotifier with WidgetsBindingObserver {
       return;
     }
     final nextNumber = (state!.currentRound?.number ?? 0) + 1;
-    final stopper = state!.players[(nextNumber - 1) % state!.players.length];
+    final activePlayers = state!.players.where((p) => p.isConnected).toList();
+    final stopperPool = activePlayers.isEmpty ? state!.players : activePlayers;
+    final stopper = stopperPool[(nextNumber - 1) % stopperPool.length];
     _roundChallenges.clear();
     _feedback.roundBell();
     _feedback.wheelStarted();
@@ -275,6 +279,100 @@ class GameController extends ChangeNotifier with WidgetsBindingObserver {
       ),
     );
     _publishState();
+  }
+
+  void updateConfig({int? totalRounds, int? bastaSeconds}) {
+    _assertHost();
+    if (state!.phase != GamePhase.lobby) return;
+    final nextRounds = totalRounds?.clamp(1, 20) ?? state!.config.totalRounds;
+    final nextSeconds =
+        bastaSeconds?.clamp(5, 30) ?? state!.config.bastaSeconds;
+    if (nextRounds == state!.config.totalRounds &&
+        nextSeconds == state!.config.bastaSeconds) {
+      return;
+    }
+    state = state!.copyWith(
+      config: state!.config.copyWith(
+        totalRounds: nextRounds,
+        bastaSeconds: nextSeconds,
+      ),
+    );
+    _publishState();
+  }
+
+  Future<void> leaveRoom() async {
+    final currentState = state;
+    if (currentState != null && !_isHost) {
+      try {
+        _sendToHost(GameMessage(
+          event: GameEvent.leaveRoom,
+          payload: {'playerId': _me.id},
+        ));
+      } catch (_) {}
+    }
+    _countdown?.cancel();
+    _countdown = null;
+    _juryTimer?.cancel();
+    _juryTimer = null;
+    await _messages?.cancel();
+    _messages = null;
+    await _connection?.cancel();
+    _connection = null;
+    await _remoteConnection?.cancel();
+    _remoteConnection = null;
+    await _remotePresence?.cancel();
+    _remotePresence = null;
+
+    final remote = _remoteTransport;
+    _remoteTransport = null;
+    if (remote != null) {
+      try {
+        await RemoteRoomService(Supabase.instance.client)
+            .leaveRoom(remote.roomId);
+      } catch (_) {}
+      try {
+        await remote.dispose();
+      } catch (_) {}
+    } else {
+      await _socket.disconnect();
+      await _discovery.stopBroadcast();
+      await _discovery.stopDiscovery();
+    }
+
+    state = null;
+    activeChallenge = null;
+    _roundChallenges.clear();
+    _juryVotes.clear();
+    _activeCategory = null;
+    _finishingReview = false;
+    _isHost = false;
+    _hostAddress = null;
+    _hostPort = null;
+    networkAlert = null;
+    onlineRemotePlayers = const [];
+    notifyListeners();
+  }
+
+  Future<int> cleanupInactivePlayers({
+    Duration inactiveAfter = const Duration(minutes: 5),
+  }) async {
+    _assertHost();
+    final remote = _remoteTransport;
+    if (remote == null) return 0;
+    final removed = await RemoteRoomService(Supabase.instance.client)
+        .cleanupInactivePlayers(remote.roomId, inactiveAfter: inactiveAfter);
+    if (onlineRemotePlayers.isNotEmpty) {
+      final onlineIds = onlineRemotePlayers.map((p) => p.playerId).toSet();
+      final offlineIds = state!.players
+          .where((p) => p.id != state!.hostId && !onlineIds.contains(p.id))
+          .map((p) => p.id)
+          .toList();
+      for (final id in offlineIds) {
+        _handlePlayerLeave(id, publish: false);
+      }
+      if (offlineIds.isNotEmpty) _publishState();
+    }
+    return removed;
   }
 
   void submitAnswers(Map<String, String> answers) {
@@ -395,10 +493,20 @@ class GameController extends ChangeNotifier with WidgetsBindingObserver {
       case GameEvent.joinLobby:
         final player = _playerFromPayload(message.payload);
         if (player == null) return;
-        if (!state!.players.any((p) => p.id == player.id)) {
+        final existingIndex =
+            state!.players.indexWhere((p) => p.id == player.id);
+        if (existingIndex == -1) {
+          if (state!.phase != GamePhase.lobby) return;
           state = state!.copyWith(players: [...state!.players, player]);
           _publishState();
         } else {
+          if (!state!.players[existingIndex].isConnected) {
+            final updated = [...state!.players];
+            updated[existingIndex] =
+                updated[existingIndex].copyWith(isConnected: true);
+            state = state!.copyWith(players: updated);
+            _publishState();
+          }
           // A returning client receives the authoritative snapshot immediately.
           final snapshot = GameMessage(
             event: GameEvent.lobbyState,
@@ -412,6 +520,9 @@ class GameController extends ChangeNotifier with WidgetsBindingObserver {
             _socket.sendToPlayer(player.id, snapshot);
           }
         }
+      case GameEvent.leaveRoom:
+        if (!_isKnownPlayer(message.payload['playerId'])) return;
+        _handlePlayerLeave(message.payload['playerId'] as String);
       case GameEvent.submitAnswers:
         if (!_isKnownPlayer(message.payload['playerId']) ||
             !inputsEnabled ||
@@ -429,13 +540,15 @@ class GameController extends ChangeNotifier with WidgetsBindingObserver {
         }
         _startBastaAsHost();
       case GameEvent.stopLetter:
-        if (_isKnownPlayer(message.payload['playerId']) &&
+        if (state!.phase == GamePhase.spinning &&
+            _isKnownPlayer(message.payload['playerId']) &&
             message.payload['playerId'] ==
                 state!.currentRound?.stopperPlayerId) {
           _stopLetterAsHost();
         }
       case GameEvent.invalidateCurrentCategory:
-        if (!_isKnownPlayer(message.payload['playerId']) ||
+        if (!inputsEnabled ||
+            !_isKnownPlayer(message.payload['playerId']) ||
             message.payload['category'] is! String ||
             !state!.config.categories.contains(message.payload['category'])) {
           return;
@@ -445,7 +558,8 @@ class GameController extends ChangeNotifier with WidgetsBindingObserver {
           message.payload['category'] as String,
         );
       case GameEvent.challengeWord:
-        if (!_isKnownPlayer(message.payload['actorId']) ||
+        if (state!.phase != GamePhase.frozen ||
+            !_isKnownPlayer(message.payload['actorId']) ||
             !_isKnownPlayer(message.payload['playerId']) ||
             message.payload['category'] is! String ||
             message.payload['word'] is! String) {
@@ -457,7 +571,8 @@ class GameController extends ChangeNotifier with WidgetsBindingObserver {
           word: message.payload['word'] as String,
         );
       case GameEvent.juryVote:
-        if (!_isKnownPlayer(message.payload['playerId']) ||
+        if (state!.phase != GamePhase.frozen ||
+            !_isKnownPlayer(message.payload['playerId']) ||
             message.payload['challengeId'] is! String ||
             message.payload['valid'] is! bool) {
           return;
@@ -511,6 +626,9 @@ class GameController extends ChangeNotifier with WidgetsBindingObserver {
       case GameEvent.freezeInputs:
         _freeze();
       case GameEvent.challengeChecking:
+        activeChallenge = WordChallenge.fromJson(
+          message.payload['challenge'] as Map<String, dynamic>,
+        );
         _feedback.judgeGavel();
       case GameEvent.juryVoteStarted:
       case GameEvent.challengeResolved:
@@ -667,7 +785,44 @@ class GameController extends ChangeNotifier with WidgetsBindingObserver {
   void _finishGame() {
     state = state!.copyWith(phase: GamePhase.finished, secondsRemaining: 0);
     _feedback.victoryFanfare();
+    unawaited(_registryStorage.save(state!.roomId, state!.registry));
     _publishState();
+  }
+
+  void _handlePlayerLeave(String playerId, {bool publish = true}) {
+    final current = state;
+    if (current == null || playerId == current.hostId) return;
+    if (current.phase == GamePhase.lobby) {
+      state = current.copyWith(
+        players: current.players.where((p) => p.id != playerId).toList(),
+      );
+    } else {
+      final updatedPlayers = current.players
+          .map((p) => p.id == playerId ? p.copyWith(isConnected: false) : p)
+          .toList();
+      var nextRound = current.currentRound;
+      if (current.phase == GamePhase.spinning &&
+          nextRound != null &&
+          nextRound.stopperPlayerId == playerId) {
+        final fallback = updatedPlayers
+            .where((p) => p.isConnected)
+            .map((p) => p.id)
+            .firstOrNull;
+        nextRound = RoundData(
+          number: nextRound.number,
+          letter: nextRound.letter,
+          stopperPlayerId: fallback ?? current.hostId,
+          answersByPlayer: nextRound.answersByPlayer,
+          invalidCategoriesByPlayer: nextRound.invalidCategoriesByPlayer,
+          validCategoriesByPlayer: nextRound.validCategoriesByPlayer,
+        );
+      }
+      state = current.copyWith(
+        players: updatedPlayers,
+        currentRound: nextRound,
+      );
+    }
+    if (publish) _publishState();
   }
 
   void _validate(String playerId, String category) {
@@ -741,11 +896,28 @@ class GameController extends ChangeNotifier with WidgetsBindingObserver {
     _broadcast(GameEvent.lobbyState, {'state': currentState.toJson()});
     final remote = _remoteTransport;
     if (remote != null && _isHost) {
-      unawaited(RemoteRoomService(Supabase.instance.client).saveSnapshot(
-        roomId: remote.roomId,
-        state: currentState.toJson(),
-        status: _remoteStatusFor(currentState.phase),
-      ));
+      final service = RemoteRoomService(Supabase.instance.client);
+      if (currentState.phase == GamePhase.finished) {
+        unawaited(
+          service
+              .saveFinalSummary(
+                roomId: remote.roomId,
+                state: currentState.toJson(),
+                registry: currentState.registry.toJson(),
+              )
+              .catchError((_) {}),
+        );
+      } else {
+        unawaited(
+          service
+              .saveSnapshot(
+                roomId: remote.roomId,
+                state: currentState.toJson(),
+                status: _remoteStatusFor(currentState.phase),
+              )
+              .catchError((_) {}),
+        );
+      }
     }
   }
 

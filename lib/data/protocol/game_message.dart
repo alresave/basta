@@ -2,6 +2,7 @@ import 'dart:convert';
 
 enum GameEvent {
   joinLobby,
+  leaveRoom,
   lobbyState,
   startLetterSpin,
   stopLetter,
@@ -21,6 +22,7 @@ enum GameEvent {
 extension GameEventWireFormat on GameEvent {
   String get wireName => switch (this) {
         GameEvent.joinLobby => 'JOIN_LOBBY',
+        GameEvent.leaveRoom => 'LEAVE_ROOM',
         GameEvent.lobbyState => 'LOBBY_STATE',
         GameEvent.startLetterSpin => 'START_LETTER_SPIN',
         GameEvent.stopLetter => 'STOP_LETTER',

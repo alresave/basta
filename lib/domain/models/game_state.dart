@@ -15,11 +15,15 @@ class GameConfig {
   final int totalRounds;
   final int bastaSeconds;
 
-  GameConfig copyWith({List<String>? categories, int? totalRounds}) =>
+  GameConfig copyWith({
+    List<String>? categories,
+    int? totalRounds,
+    int? bastaSeconds,
+  }) =>
       GameConfig(
         categories: categories ?? this.categories,
         totalRounds: totalRounds ?? this.totalRounds,
-        bastaSeconds: bastaSeconds,
+        bastaSeconds: bastaSeconds ?? this.bastaSeconds,
       );
 
   Map<String, dynamic> toJson() => {

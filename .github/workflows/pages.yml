@@ -57,6 +57,7 @@ jobs:
       - run: |
           mkdir -p site/assets
           cp docs/index.html site/index.html
+          cp -r docs/.well-known site/.well-known
           cp assets/branding/basta-p2p-launcher-master.png site/assets/
           cp build/app/outputs/flutter-apk/app-release.apk site/basta-p2p.apk
       - uses: actions/upload-pages-artifact@v3

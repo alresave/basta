@@ -1,6 +1,6 @@
 # Bitácora y pendientes — Basta P2P
 
-Fecha de última revisión: 2026-09-26
+Fecha de última revisión: 2026-12-14
 
 ## Hecho hoy
 
@@ -80,6 +80,15 @@ Fecha de última revisión: 2026-09-26
 - [x] Añadida la migración `202609260001_remote_recovery.sql` con las políticas RLS necesarias para snapshots y actividad.
 - [x] Verificación local posterior: `flutter analyze` sin incidencias y 9 pruebas unitarias aprobadas (2026-09-26).
 
+### Parte 9 — Deep links, salida limpia, endurecimiento y mejoras de ronda
+
+- [x] Corregido el reinicio de respuestas locales entre rondas en `GameScreen` y la visibilidad del modal de verificación del Tribunal en clientes.
+- [x] Añadida configuración de número de rondas y segundos de cuenta atrás en el lobby.
+- [x] Implementado abandono explícito de salas (`LEAVE_ROOM`, `leaveRoom`, `leave_basta_room`) y limpieza de jugadores inactivos (`cleanup_inactive_room_players`).
+- [x] Añadido compartir código/enlace de invitación (`RoomLinkParser`) y configuración de deep links (`basta://room/...`, Android App Links, iOS `CFBundleURLTypes` y `.well-known`).
+- [x] Persistido el resumen final (`rooms.registry`) en Supabase y añadido botón de compartir resumen / volver al inicio en `LeaderboardScreen`.
+- [x] Añadida migración `202612140001_room_cleanup_and_hardening.sql` (límites anti-spam, validación de tamaño/estados, capacidad máxima de sala y nickname) y Edge Function `supabase/functions/validate-word/index.ts`.
+
 ## Pendiente
 
 ### Validación y lanzamiento LAN
@@ -94,9 +103,9 @@ Fecha de última revisión: 2026-09-26
 ### Versión remota (Supabase)
 
 - [ ] Realizar una prueba completa en dos dispositivos y redes distintas: crear/unirse, rondas, jurado, puntos y marcador final.
-- [ ] Añadir compartir código/enlace y deep links: Android App Links e iOS Universal Links.
+- [x] Añadido compartir código/enlace y soporte base de deep links (`basta://`, Android App Links, iOS URL scheme y `.well-known`; falta completar la huella SHA-256 y Team ID reales en `.well-known`).
 - [x] Implementadas Presence de Realtime, reconexión manual y persistencia/recuperación del último estado autoritativo de la sala (requiere aplicar la migración `202609260001_remote_recovery.sql`).
-- [ ] Implementar abandono explícito de salas y su limpieza para jugadores inactivos.
-- [ ] Mover validaciones críticas y límites anti-spam al servidor/Edge Functions.
-- [ ] Persistir el resumen final de la partida en Supabase y permitir compartirlo.
+- [x] Implementado abandono explícito de salas y limpieza de jugadores inactivos (requiere aplicar la migración `202612140001_room_cleanup_and_hardening.sql`).
+- [x] Añadidas validaciones críticas, límites anti-spam en servidor (`202612140001_room_cleanup_and_hardening.sql`) y Edge Function `validate-word`.
+- [x] Persistido el resumen final de la partida en Supabase (`rooms.registry`) y añadido compartir resumen en `LeaderboardScreen`.
 - [ ] Probar Android↔iOS por Wi‑Fi, datos móviles y redes NAT restrictivas.
