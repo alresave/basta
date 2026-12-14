@@ -18,7 +18,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -60,9 +60,14 @@ jobs:
           cp -r docs/.well-known site/.well-known
           cp assets/branding/basta-p2p-launcher-master.png site/assets/
           cp build/app/outputs/flutter-apk/app-release.apk site/basta-p2p.apk
-      - uses: actions/upload-pages-artifact@v3
+      - name: Preparar artefacto de GitHub Pages
+        run: tar --dereference --hard-dereference --directory site -cvf "$RUNNER_TEMP/artifact.tar" --exclude=.git --exclude=.github .
+      - uses: actions/upload-artifact@v6
         with:
-          path: site
+          name: github-pages
+          path: ${{ runner.temp }}/artifact.tar
+          retention-days: 1
+          if-no-files-found: error
   deploy:
     environment:
       name: github-pages
